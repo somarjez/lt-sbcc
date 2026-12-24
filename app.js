@@ -6,7 +6,9 @@ const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Man
 const weekOf = d => Math.ceil(+d.slice(8) / 7);
 const monthName = m => new Date(m + '-15').toLocaleDateString('en-PH', { month: 'short', year: 'numeric' });
 const total = a => a.reduce((t, x) => t + Math.round((x.total ?? x.amount) * 100), 0) / 100;
-let filter = 'all', page = 1, q = '', data, admin = false, tx = [], logs = [], tab = 'Dashboard', month = today().slice(0, 7), person = '';
+let filter = 'all', page = 1, q = '', data, admin = false, tx = [], logs = [], tab = 'Dashboard', month = today().slice(0, 7), person = '', size = 10, sort = null;
+const icon = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const icons = { Dashboard: 'M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z', Checklist: 'M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2', Expenses: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', Records: 'M5 4h14v16H5zM9 9h6M9 13h6', Distribution: 'M12 3v9h9A9 9 0 1 1 12 3M16 3.5A9 9 0 0 1 20.5 8H16z', Members: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M2 21c0-8 14-8 14 0M17 4a4 4 0 0 1 0 7M18 15c3 1 4 3 4 6', Logs: 'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18' };
 
 function toast(text) { $('#toast').innerHTML = `<span>${String(text).replace(/</g, '&lt;')}</span><button data-hide aria-label="Close notification">×</button>`; clearTimeout(toast.t); toast.t = setTimeout(() => $('#toast').innerHTML = '', 8000); }
 const blank = () => ({ month: '', week: '', from: '', to: '', status: '' });
@@ -42,13 +44,17 @@ const who = id => data.members.find(m => m.id === id)?.name ?? '';
 const card = (title, html, cls = '') => `<section class="card ${cls}">${title ? `<h2>${title}</h2>` : ''}${html}</section>`;
 function table(head, body, cls = '', foot = []) {
   if (!body.length) return `<p class="empty">${q ? 'No names match your search.' : 'Nothing to show. Try clearing the filters.'}</p>`;
-  const pages = Math.ceil(body.length / 10); page = Math.min(page, pages);
-  return `<div class="scroll"><table class="${cls}"><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr>${body.slice((page - 1) * 10, page * 10).map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}${foot.length ? `<tr class="foot">${foot.map(c => `<td>${c}</td>`).join('')}</tr>` : ''}</table></div>
-  <div class="pager"><span>${(page - 1) * 10 + 1}–${Math.min(page * 10, body.length)} of ${body.length}</span><button data-page="${page - 1}" ${page === 1 ? 'disabled' : ''}>Previous</button><span>Page ${page} of ${pages}</span><button data-page="${page + 1}" ${page === pages ? 'disabled' : ''}>Next</button></div>`;
+  const val = h => String(h).replace(/<[^>]*>|[₱,%]/g, '');
+  if (sort && sort.c < head.length) body = [...body].sort((x, y) => sort.d * val(x[sort.c]).localeCompare(val(y[sort.c]), 'en', { numeric: true }));
+  const pages = Math.ceil(body.length / size); page = Math.min(page, pages);
+  const nums = [...Array(pages)].map((_, i) => i + 1).filter(n => n === 1 || n === pages || Math.abs(n - page) < 2);
+  const th = (h, i) => h.startsWith('Action') ? `<th scope="col">${h}</th>` : `<th scope="col" aria-sort="${sort?.c === i ? (sort.d > 0 ? 'ascending' : 'descending') : 'none'}"><button data-sort="${i}">${h}<span>${sort?.c === i ? (sort.d > 0 ? '▲' : '▼') : '↕'}</span></button></th>`;
+  return `<div class="scroll"><table class="${cls}"><tr>${head.map(th).join('')}</tr>${body.slice((page - 1) * size, page * size).map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}${foot.length ? `<tr class="foot">${foot.map(c => `<td>${c}</td>`).join('')}</tr>` : ''}</table></div>
+  <div class="pager"><span>${(page - 1) * size + 1}–${Math.min(page * size, body.length)} of ${body.length}</span><select data-size aria-label="Rows per page">${[10, 25, 50].map(n => `<option value="${n}" ${n === size ? 'selected' : ''}>${n} rows</option>`).join('')}</select><button data-page="${page - 1}" aria-label="Previous page" ${page === 1 ? 'disabled' : ''}>‹</button>${nums.map((n, i) => `${n - (nums[i - 1] || 0) > 1 ? '<span>…</span>' : ''}<button data-page="${n}" ${n === page ? 'aria-current="page"' : ''}>${n}</button>`).join('')}<button data-page="${page + 1}" aria-label="Next page" ${page === pages ? 'disabled' : ''}>›</button></div>`;
 }
 const chart = points => points.length ? `<div class="chart">${points.map(([m, v, label]) => `<div>${label}<i style="height:${v / Math.max(1, ...points.map(p => p[1])) * 80}%"></i>${monthName(m)}</div>`).join('')}</div>` : '<p class="empty">The graph appears after the first gift is recorded.</p>';
 const match = name => name.toLowerCase().includes(q.toLowerCase());
-const search = () => `<label>Search name<input id="q" type="search" value="${esc(q)}" placeholder="Type, then press Enter"></label>`;
+const search = () => `<label>Search name<input id="q" type="search" value="${esc(q)}" placeholder="Start typing a name"></label>`;
 const del = x => `<button data-edit="${x.id}">Edit</button> <button data-del="${x.id}">Delete</button>`;
 
 function describe(l) {
@@ -71,17 +77,13 @@ const views = {
     const givers = (m, w) => new Set(data.checks.filter(c => c.month === m && (!w || c.week === w)).map(c => c.member_id)).size;
     const active = data.members.filter(m => m.active).length, now = today().slice(0, 7);
     const joined = data.members.filter(m => m.active && data.checks.some(c => c.month === now && c.member_id === m.id)).length;
-    let run = 0; const points = data.months.sort((a, b) => a.month.localeCompare(b.month)).map(m => run += +m.total);
-    const line = points.map((v, i) => `${i / Math.max(1, points.length - 1) * 100},${38 - v / Math.max(1, run) * 36}`).join(' ');
     const ring = (pct, label, color) => `<div class="ring" style="--p:${pct};--c:${color}" role="img" aria-label="${label}"><b>${Math.round(pct)}%</b></div><p>${label}</p>`;
     const max = Math.max(1, ...months.map(m => +m.total));
     return `<div class="bento">`
-      + card('', `<span>Current fund</span><b class="big">${peso(fund)}</b><svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-label="Total contributions over time"><polyline points="${line}"/></svg><small>Contributions adding up over time</small>`, 'dark s5')
-      + card(`Joined in ${monthName(now)}`, ring(active ? joined / active * 100 : 0, `${joined} of ${active} members`, '#1f7a4d'), 's3 center')
-      + card('Summary', `<dl><dt>Contributed</dt><dd>${peso(got)}</dd><dt>Carried over</dt><dd>${peso(carry)}</dd><dt>Expenses</dt><dd>${peso(spent)}</dd></dl>${admin ? '<button data-carry>Edit carried over</button>' : ''}`, 's4')
-      + card('Tribe total per month', `<div class="chart">${months.map(m => `<button data-month="${m.month}" title="Open ${monthName(m.month)} checklist"><span>${peso(m.total)}</span><i style="height:${m.total / max * 75}%"></i>${monthName(m.month)}</button>`).join('')}</div>`, 's8')
-      + card('Fund used', ring(carry + got ? spent / (carry + got) * 100 : 0, `${peso(spent)} spent, ${peso(fund)} left`, '#b88a2e'), 's4 center')
-      + card('Members joining each week', `<div class="scroll"><table class="heat"><tr><th></th>${[1,2,3,4,5].map(w => `<th>W${w}</th>`).join('')}</tr>${months.slice(-6).map(m => `<tr><th>${monthName(m.month)}</th>${[1,2,3,4,5].map(w => { const n = givers(m.month, w); return `<td style="background:rgb(31 122 77/${n / Math.max(1, active)});color:${n > active / 2 ? '#fff' : '#000'}">${n}</td>`; }).join('')}</tr>`).join('')}</table></div>`, 's8')
+      + card('', `<span>Current fund</span><b class="big">${peso(fund)}</b><div class="meter" role="img" aria-label="Share of the fund still available"><i style="width:${carry + got ? Math.max(0, fund) / (carry + got) * 100 : 0}%"></i></div><small>${carry + got ? Math.round(Math.max(0, fund) / (carry + got) * 100) : 0}% of all money collected is still available</small><div class="tiles"><div><b>${peso(got)}</b>Contributed</div>${admin ? `<button data-carry title="Edit carried over"><b>${peso(carry)}</b>Carried over ✎</button>` : `<div><b>${peso(carry)}</b>Carried over</div>`}<button data-tab="Expenses"><b>${peso(spent)}</b>Expenses ›</button></div>`, 'dark s5')
+      + card('Tribe total per month', `<p class="hint">Select a month to open its checklist.</p><div class="chart">${months.map(m => `<button data-month="${m.month}" title="Open ${monthName(m.month)} checklist"><span>${peso(m.total)}</span><i style="height:${m.total / max * 75}%"></i>${monthName(m.month)}</button>`).join('')}</div>`, 's7')
+      + card(`Joined in ${monthName(now)}`, ring(active ? joined / active * 100 : 0, `${joined} of ${active} members`, '#0a0a0a') + `<button data-month="${now}">View checklist</button>`, 's3 center')
+      + card('Members joining each week', `<div class="scroll"><table class="heat"><tr><th></th>${[1,2,3,4,5].map(w => `<th>W${w}</th>`).join('')}</tr>${months.slice(-6).map(m => `<tr><th>${monthName(m.month)}</th>${[1,2,3,4,5].map(w => { const n = givers(m.month, w); return `<td style="background:rgb(31 122 77/${n / Math.max(1, active)});color:${n > active / 2 ? '#fff' : '#000'}">${n}</td>`; }).join('')}</tr>`).join('')}</table></div>`, 's5')
       + card('Latest expenses', [...data.expenses].sort((a, b) => b.tx_date.localeCompare(a.tx_date)).slice(0, 4).map(e => `<p class="row"><span>${esc(e.item)}</span><b>${peso(e.amount)}</b></p>`).join('') || '<p class="empty">No expenses yet.</p>', 's4') + '</div>';
   },
   Checklist() {
@@ -91,7 +93,7 @@ const views = {
     const list = all.filter(p => match(p.name) && (filter === 'all' || gave(p) === (filter === 'yes')));
     const chips = [['all', 'All', all.length], ['yes', 'Contributed', n], ['no', 'Not yet', all.length - n]].map(([k, l, c]) => `<button data-filter="${k}" aria-pressed="${filter === k}">${l} (${c})</button>`).join('');
     const body = list.map(p => [esc(p.name), gave(p) ? '<span class="pill ok">✓ Contributed</span>' : '<span class="pill wait">Not yet</span>', ...[1,2,3,4,5].map(w => mine.some(c => c.member_id === p.id && c.week === w) ? '<span class="yes" role="img" aria-label="Contributed">✓</span>' : '<span aria-label="Not recorded">·</span>')]);
-    return card('', `<div class="bar"><label>Month<input type="month" id="month" value="${month}"></label><div class="chips">${chips}</div>${search()}</div>` + table(['Name','This month','Week 1','Week 2','Week 3','Week 4','Week 5'], body, 'check'), 'grow');
+    return card('', `<div class="bar"><div class="step"><button data-step="-1" aria-label="Previous month">‹</button><label>Month<input type="month" id="month" value="${month}"></label><button data-step="1" aria-label="Next month">›</button></div><div class="chips">${chips}</div>${search()}</div><div class="meter light" role="img" aria-label="${n} of ${all.length} contributed"><i style="width:${all.length ? n / all.length * 100 : 0}%"></i></div>` + table(['Name','This month','Week 1','Week 2','Week 3','Week 4','Week 5'], body, 'check'), 'grow');
   },
   Expenses() {
     const list = [...(admin ? tx.filter(x => x.kind === 'expense') : data.expenses)].sort((a, b) => b.tx_date.localeCompare(a.tx_date));
@@ -117,7 +119,7 @@ const views = {
     return card('Individual records', `<div class="bar">${search()}${when()}${clear}</div>` + table(['Name', ...weeks.map(w => 'W' + w), f.month ? monthName(f.month) : 'Selected', 'All time', 'Share'], body, '', q ? [] : ['<b>Total</b>', ...cells(shown), peso(grand), grand ? '100%' : '0%']), 'grow')
       + card('Collection summary', `<div class="sum">${summary.map(([l, v]) => `<p class="row"><span>${l}</span><b>${peso(v)}</b></p>`).join('')}</div>`);
   },
-  Logs: () => card('', table(['When','Who','What happened','Action'], logs.map(l => [new Date(l.at).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }), esc(l.actor || 'Database'), describe(l), `<button data-dellog="${l.id}">Delete</button>`])), 'grow')
+  Logs: () => card('', table(['When','Who','What happened','Action'], logs.map(l => [`<span hidden>${l.at}</span>` + new Date(l.at).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }), esc(l.actor || 'Database'), describe(l), `<button data-dellog="${l.id}">Delete</button>`])), 'grow')
 };
 const info = { Dashboard: 'How the tribe’s fund is doing', Checklist: 'Who joined each week. Amounts stay private.', Expenses: 'Where the fund was used', Records: 'Individual contributions, visible to admins only', Distribution: 'Each member’s giving and share, admins only', Members: 'People in the tribe', Logs: 'The latest 1,000 changes' };
 const cta = { Expenses: ['expense', 'Add expense'], Members: ['member', 'Add member'], Logs: ['logs', 'Delete by date'] };
@@ -125,13 +127,14 @@ function render() {
   if (!data) return;
   const tabs = ['Dashboard','Checklist','Expenses', ...(admin ? ['Records','Distribution','Members','Logs'] : [])];
   if (!tabs.includes(tab)) tab = 'Dashboard';
-  $('nav').innerHTML = tabs.map(t => `<button data-tab="${t}" ${t === tab ? 'aria-current="page"' : ''}>${t}</button>`).join('');
+  $('nav').innerHTML = tabs.map(t => `${t === 'Records' ? '<h3>Admin</h3>' : ''}<button data-tab="${t}" ${t === tab ? 'aria-current="page"' : ''}>${icon(icons[t])}<span>${t}</span></button>`).join('');
   $('#auth').textContent = admin ? 'Sign out' : 'Admin sign in';
   $('h1').textContent = tab; $('#sub').textContent = info[tab];
   const action = admin && (tab in cta ? cta[tab] : ['ipon', 'Record Contribution']);
   $('#cta').hidden = !action;
   if (action) { $('#cta').dataset.add = action[0]; $('#cta').textContent = action[1]; }
   $('main').innerHTML = views[tab]();
+  $('nav [aria-current]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 const field = (label, html) => `<label>${label}${html}</label>`;
@@ -164,13 +167,15 @@ function add(kind, x = {}) {
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('button'); if (!b) return;
   const d = b.dataset;
-  if (d.tab) { tab = d.tab; page = 1; q = ''; f = blank(); if (tab === 'Distribution') f.month = today().slice(0, 7); render(); }
+  if (d.sort) { const c = +d.sort; sort = sort?.c === c ? { c, d: -sort.d } : { c, d: 1 }; page = 1; render(); }
+  if (d.step) { const t = new Date(month + '-15'); t.setMonth(t.getMonth() + +d.step); month = t.toISOString().slice(0, 7); page = 1; render(); }
+  if (d.tab) { sort = null; tab = d.tab; page = 1; q = ''; f = blank(); if (tab === 'Distribution') f.month = today().slice(0, 7); render(); }
   if (d.hide !== undefined) $('#toast').innerHTML = '';
   if (d.clear !== undefined) { f = blank(); q = ''; page = 1; render(); }
   if (d.page) { page = +d.page; render(); }
   if (d.add) add(d.add);
   if (d.edit) { const x = tx.find(t => t.id === +d.edit); add(x.kind, x); }
-  if (d.month) { month = d.month; tab = 'Checklist'; page = 1; q = ''; filter = 'all'; render(); }
+  if (d.month) { sort = null; month = d.month; tab = 'Checklist'; page = 1; q = ''; filter = 'all'; render(); }
   if (d.filter) { filter = d.filter; page = 1; render(); }
   if (d.dellog) modal('Delete this log?', '<p>Deleted logs can’t be recovered.</p>', 'Delete log', () => db.from('logs').delete().eq('id', d.dellog));
   if (d.carry !== undefined) { const c = tx.find(t => t.kind === 'carryover'); modal('Carried-over amount', field('Amount (₱)', `<input name="amount" type="number" min="0.01" step="0.01" value="${c?.amount ?? ''}" required>`), 'Save', v => c ? db.from('tx').update(v).eq('id', c.id) : db.from('tx').insert({ ...v, kind: 'carryover', method: 'Unspecified', tx_date: today() })); }
@@ -186,9 +191,14 @@ document.addEventListener('click', async ev => {
 });
 document.addEventListener('change', ev => {
   const { id, value, dataset } = ev.target;
+  if (dataset.size !== undefined) { size = +value; page = 1; render(); }
   if (dataset.f) { f[dataset.f] = value; page = 1; render(); }
   if (id === 'month' && value) { month = value; page = 1; render(); }
-  if (id === 'q') { q = value; page = 1; render(); }
+});
+document.addEventListener('input', ev => {
+  if (ev.target.id !== 'q') return;
+  const at = ev.target.selectionStart; q = ev.target.value; page = 1; render();
+  const el = $('#q'); el.focus(); el.setSelectionRange(at, at);
 });
 const net = () => $('#offline').hidden = navigator.onLine;
 addEventListener('online', () => { net(); load(); });
