@@ -1,5 +1,5 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IPON Tracker</title><link rel="stylesheet" href="style.css"></head>
-<body><header><h1>IPON Tracker</h1><button id="auth">Admin sign in</button></header>
-<section id="summary"></section><nav></nav><main>Loading…</main>
-<dialog><form method="dialog" id="login"><h2>Admin sign in</h2><input name="email" type="email" placeholder="Email" required><input name="password" type="password" placeholder="Password" required><button>Sign in</button><button type="button" id="cancel">Cancel</button></form></dialog>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script><script src="app.js"></script></body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Levi’s Tribe IPON</title><link rel="icon" href="logo.png"><link rel="stylesheet" href="style.css?v=2"></head>
+<body><header><img src="logo.png" alt="Levi’s Tribe SBCC logo"><div><h1>IPON Tracker</h1><p>Levi’s Tribe, SBCC</p></div><button id="auth">Admin sign in</button></header>
+<nav></nav><main>Loading…</main><p id="toast" role="status"></p>
+<dialog><form id="login"><h2>Admin sign in</h2><label>Email<input name="email" type="email" required></label><label>Password<input name="password" type="password" required></label><button class="primary">Sign in</button><button type="button" id="cancel">Cancel</button></form></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script><script src="app.js?v=2"></script></body></html>
