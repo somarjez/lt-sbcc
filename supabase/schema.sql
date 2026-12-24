@@ -50,6 +50,7 @@ drop policy if exists public_read on tx;
 
 create or replace function public_data() returns json language sql stable security definer set search_path = public as $$
 select json_build_object(
+  'updated', coalesce((select max(at)::text from logs where action like '% tx'), (select max(tx_date)::text from tx where kind in ('ipon','expense'))),
   'members', (select coalesce(json_agg(json_build_object('id', id, 'name', name, 'active', active)), '[]') from members),
   'checks', (select coalesce(json_agg(c), '[]') from (select distinct member_id, to_char(tx_date,'YYYY-MM') as month, week from tx where kind='ipon') c),
   'months', (select coalesce(json_agg(m), '[]') from (select to_char(tx_date,'YYYY-MM') as month, sum(amount) as total from tx where kind='ipon' group by 1) m),
