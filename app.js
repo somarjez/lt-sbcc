@@ -8,7 +8,7 @@ const monthName = m => new Date(m + '-15').toLocaleDateString('en-PH', { month: 
 const total = a => a.reduce((t, x) => t + Math.round((x.total ?? x.amount) * 100), 0) / 100;
 let filter = 'all', page = 1, q = '', data, admin = false, tx = [], logs = [], tab = 'Dashboard', month = today().slice(0, 7), person = '', size = 10, sort = null;
 const icon = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-const icons = { Dashboard: 'M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z', Checklist: 'M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2', Expenses: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', Records: 'M5 4h14v16H5zM9 9h6M9 13h6', Distribution: 'M12 3v9h9A9 9 0 1 1 12 3M16 3.5A9 9 0 0 1 20.5 8H16z', Members: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M2 21c0-8 14-8 14 0M17 4a4 4 0 0 1 0 7M18 15c3 1 4 3 4 6', Logs: 'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18' };
+const icons = { 'My Record': 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M2 21c0-8 14-8 14 0M16 11l2 2 4-4', Monthly: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4', Dashboard: 'M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z', Checklist: 'M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2', Expenses: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', Records: 'M5 4h14v16H5zM9 9h6M9 13h6', Distribution: 'M12 3v9h9A9 9 0 1 1 12 3M16 3.5A9 9 0 0 1 20.5 8H16z', Members: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M2 21c0-8 14-8 14 0M17 4a4 4 0 0 1 0 7M18 15c3 1 4 3 4 6', Logs: 'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18' };
 
 function toast(text) { $('#toast').innerHTML = `<span>${String(text).replace(/</g, '&lt;')}</span><button data-hide aria-label="Close notification">×</button>`; clearTimeout(toast.t); toast.t = setTimeout(() => $('#toast').innerHTML = '', 8000); }
 const blank = () => ({ month: '', week: '', from: '', to: '', status: '' });
@@ -95,9 +95,30 @@ const views = {
     const body = list.map(p => [esc(p.name), gave(p) ? '<span class="pill ok">✓ Contributed</span>' : '<span class="pill wait">Not yet</span>', ...[1,2,3,4,5].map(w => mine.some(c => c.member_id === p.id && c.week === w) ? '<span class="yes" role="img" aria-label="Contributed">✓</span>' : '<span aria-label="Not recorded">·</span>')]);
     return card('', `<div class="bar"><div class="step"><button data-step="-1" aria-label="Previous month">‹</button><label>Month<input type="month" id="month" value="${month}"></label><button data-step="1" aria-label="Next month">›</button></div><div class="chips">${chips}</div>${search()}</div><div class="meter light" role="img" aria-label="${n} of ${all.length} contributed"><i style="width:${all.length ? n / all.length * 100 : 0}%"></i></div>` + table(['Name','This month','Week 1','Week 2','Week 3','Week 4','Week 5'], body, 'check'), 'grow');
   },
+  'My Record'() { // ticks only, never amounts
+    const names = data.members.filter(p => p.active || data.checks.some(c => c.member_id === p.id));
+    const mine = data.checks.filter(c => c.member_id === +person);
+    const first = mine.map(c => c.month).sort()[0];
+    const months = [...new Set(data.checks.map(c => c.month))].filter(m => first && m >= first).sort().reverse();
+    const body = months.map(m => [`<span hidden>${m}</span>${monthName(m)}`, ...[1,2,3,4,5].map(w => mine.some(c => c.month === m && c.week === w) ? '<span class="yes" role="img" aria-label="Contributed">✓</span>' : '<span aria-label="Not recorded">·</span>')]);
+    const select = `<label>Your name<select data-person><option value="">Choose your name</option>${names.map(p => `<option value="${p.id}" ${String(p.id) === person ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`;
+    const empty = `<p class="empty">${person ? 'No contributions recorded yet.' : 'Choose your name to see your weeks.'}</p>`;
+    return card('', `<div class="bar">${select}</div>` + (body.length ? table(['Month','Week 1','Week 2','Week 3','Week 4','Week 5'], body, 'check') : empty), 'grow');
+  },
+  Monthly() {
+    const cents = v => Math.round(v * 100);
+    const months = [...new Set([...data.months.map(m => m.month), ...data.expenses.map(e => e.tx_date.slice(0, 7))])].sort();
+    let balance = cents(data.carry);
+    const body = months.map(m => {
+      const got = cents(total(data.months.filter(x => x.month === m))), spent = cents(total(data.expenses.filter(e => e.tx_date.startsWith(m))));
+      balance += got - spent;
+      return [`<span hidden>${m}</span>${monthName(m)}`, peso(got / 100), peso(spent / 100), peso(balance / 100)];
+    }).reverse();
+    return card('', `<div class="bar"><strong>Carried over ${peso(data.carry)}</strong><strong>Current fund ${peso(balance / 100)}</strong></div>` + table(['Month','Collected','Expenses','Balance'], body, 'money'), 'grow');
+  },
   Expenses() {
-    const list = [...(admin ? tx.filter(x => x.kind === 'expense') : data.expenses)].sort((a, b) => b.tx_date.localeCompare(a.tx_date));
-    return card('', table(['Date','Item','Paid by','Amount', ...(admin ? ['Receipt','Action'] : [])], list.map(x => [x.tx_date, esc(x.item), x.method, peso(x.amount), ...(admin ? [esc(x.receipt), del(x)] : [])])), 'grow');
+    const list = (admin ? tx.filter(x => x.kind === 'expense') : data.expenses).filter(x => !f.month || x.tx_date.startsWith(f.month)).sort((a, b) => b.tx_date.localeCompare(a.tx_date));
+    return card('', `<div class="bar"><label>Month<input type="month" data-f="month" value="${f.month}"></label>${clear}<strong>Total ${peso(total(list))}</strong></div>` + table(['Date','Item','Paid by','Amount', ...(admin ? ['Receipt','Action'] : [])], list.map(x => [x.tx_date, esc(x.item), x.method, peso(x.amount), ...(admin ? [esc(x.receipt), del(x)] : [])])), 'grow');
   },
   Records() {
     const list = tx.filter(x => x.kind === 'ipon' && match(who(x.member_id)) && hit(x)).sort((a, b) => b.tx_date.localeCompare(a.tx_date) || b.id - a.id);
@@ -121,15 +142,15 @@ const views = {
   },
   Logs: () => card('', table(['When','Who','What happened','Action'], logs.map(l => [`<span hidden>${l.at}</span>` + new Date(l.at).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }), esc(l.actor || 'Database'), describe(l), `<button data-dellog="${l.id}">Delete</button>`])), 'grow')
 };
-const info = { Dashboard: 'How the tribe’s fund is doing', Checklist: 'Who joined each week. Amounts stay private.', Expenses: 'Where the fund was used', Records: 'Individual contributions, visible to admins only', Distribution: 'Each member’s giving and share, admins only', Members: 'People in the tribe', Logs: 'The latest 1,000 changes' };
+const info = { Dashboard: 'How the tribe’s fund is doing', Checklist: 'Who joined each week. Amounts stay private.', Expenses: 'Where the fund was used', 'My Record': 'The weeks you gave. No amounts are shown.', Monthly: 'Money in and out each month', Records: 'Individual contributions, visible to admins only', Distribution: 'Each member’s giving and share, admins only', Members: 'People in the tribe', Logs: 'The latest 1,000 changes' };
 const cta = { Expenses: ['expense', 'Add expense'], Members: ['member', 'Add member'], Logs: ['logs', 'Delete by date'] };
 function render() {
   if (!data) return;
-  const tabs = ['Dashboard','Checklist','Expenses', ...(admin ? ['Records','Distribution','Members','Logs'] : [])];
+  const tabs = ['Dashboard','Checklist','My Record','Monthly','Expenses', ...(admin ? ['Records','Distribution','Members','Logs'] : [])];
   if (!tabs.includes(tab)) tab = 'Dashboard';
   $('nav').innerHTML = tabs.map(t => `${t === 'Records' ? '<h3>Admin</h3>' : ''}<button data-tab="${t}" ${t === tab ? 'aria-current="page"' : ''}>${icon(icons[t])}<span>${t}</span></button>`).join('');
   $('#auth').textContent = admin ? 'Sign out' : 'Admin sign in';
-  $('h1').textContent = tab; $('#sub').textContent = info[tab];
+  $('h1').textContent = tab; $('#sub').textContent = info[tab] + (data.updated ? ` · Updated as of ${new Date(data.updated).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric' })}` : '');
   const action = admin && (tab in cta ? cta[tab] : ['ipon', 'Record Contribution']);
   $('#cta').hidden = !action;
   if (action) { $('#cta').dataset.add = action[0]; $('#cta').textContent = action[1]; }
@@ -192,6 +213,7 @@ document.addEventListener('click', async ev => {
 document.addEventListener('change', ev => {
   const { id, value, dataset } = ev.target;
   if (dataset.size !== undefined) { size = +value; page = 1; render(); }
+  if (dataset.person !== undefined) { person = value; page = 1; render(); }
   if (dataset.f) { f[dataset.f] = value; page = 1; render(); }
   if (id === 'month' && value) { month = value; page = 1; render(); }
 });
