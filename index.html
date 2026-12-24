@@ -1,5 +1,6 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Levi’s Tribe IPON</title><link rel="icon" href="logo.png"><link rel="stylesheet" href="style.css?v=2"></head>
-<body><header><img src="logo.png" alt="Levi’s Tribe SBCC logo"><div><h1>IPON Tracker</h1><p>Levi’s Tribe, SBCC</p></div><button id="auth">Admin sign in</button></header>
-<nav></nav><main>Loading…</main><p id="toast" role="status"></p>
-<dialog><form id="login"><h2>Admin sign in</h2><label>Email<input name="email" type="email" required></label><label>Password<input name="password" type="password" required></label><button class="primary">Sign in</button><button type="button" id="cancel">Cancel</button></form></dialog>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script><script src="app.js?v=2"></script></body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Levi’s Tribe IPON</title><link rel="icon" href="logo.png"><link rel="stylesheet" href="style.css?v=3"></head>
+<body><aside><div class="brand"><img src="logo.png" alt="Levi’s Tribe SBCC logo"><strong>IPON Tracker</strong></div><nav aria-label="Main"></nav><button id="auth">Admin sign in</button></aside>
+<div class="page"><p id="offline" role="status" hidden>You’re offline. What you see may be out of date.</p>
+<header><div><h1>Dashboard</h1><p id="sub"></p></div><button id="cta" class="primary" hidden></button></header><main><p class="card grow">Loading records…</p></main></div>
+<dialog id="modal" aria-labelledby="mt"></dialog><p id="toast" role="status"></p>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script><script src="app.js?v=3"></script></body></html>
