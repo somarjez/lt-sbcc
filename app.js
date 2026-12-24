@@ -49,7 +49,8 @@ function table(head, body, cls = '', foot = []) {
   const pages = Math.ceil(body.length / size); page = Math.min(page, pages);
   const nums = [...Array(pages)].map((_, i) => i + 1).filter(n => n === 1 || n === pages || Math.abs(n - page) < 2);
   const th = (h, i) => h.startsWith('Action') ? `<th scope="col">${h}</th>` : `<th scope="col" aria-sort="${sort?.c === i ? (sort.d > 0 ? 'ascending' : 'descending') : 'none'}"><button data-sort="${i}">${h}<span>${sort?.c === i ? (sort.d > 0 ? '▲' : '▼') : '↕'}</span></button></th>`;
-  return `<div class="scroll"><table class="${cls}"><tr>${head.map(th).join('')}</tr>${body.slice((page - 1) * size, page * size).map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}${foot.length ? `<tr class="foot">${foot.map(c => `<td>${c}</td>`).join('')}</tr>` : ''}</table></div>
+  const cell = (c, i) => `<td data-label="${head[i]}"><div>${c}</div></td>`;
+  return `<div class="scroll"><table class="data ${cls}"><tr class="head">${head.map(th).join('')}</tr>${body.slice((page - 1) * size, page * size).map(r => `<tr>${r.map(cell).join('')}</tr>`).join('')}${foot.length ? `<tr class="foot">${foot.map(cell).join('')}</tr>` : ''}</table></div>
   <div class="pager"><span>${(page - 1) * size + 1}–${Math.min(page * size, body.length)} of ${body.length}</span><select data-size aria-label="Rows per page">${[10, 25, 50].map(n => `<option value="${n}" ${n === size ? 'selected' : ''}>${n} rows</option>`).join('')}</select><button data-page="${page - 1}" aria-label="Previous page" ${page === 1 ? 'disabled' : ''}>‹</button>${nums.map((n, i) => `${n - (nums[i - 1] || 0) > 1 ? '<span>…</span>' : ''}<button data-page="${n}" ${n === page ? 'aria-current="page"' : ''}>${n}</button>`).join('')}<button data-page="${page + 1}" aria-label="Next page" ${page === pages ? 'disabled' : ''}>›</button></div>`;
 }
 const chart = points => points.length ? `<div class="chart">${points.map(([m, v, label]) => `<div>${label}<i style="height:${v / Math.max(1, ...points.map(p => p[1])) * 80}%"></i>${monthName(m)}</div>`).join('')}</div>` : '<p class="empty">The graph appears after the first gift is recorded.</p>';
@@ -93,7 +94,28 @@ const views = {
     const list = all.filter(p => match(p.name) && (filter === 'all' || gave(p) === (filter === 'yes')));
     const chips = [['all', 'All', all.length], ['yes', 'Contributed', n], ['no', 'Not yet', all.length - n]].map(([k, l, c]) => `<button data-filter="${k}" aria-pressed="${filter === k}">${l} (${c})</button>`).join('');
     const body = list.map(p => [esc(p.name), gave(p) ? '<span class="pill ok">✓ Contributed</span>' : '<span class="pill wait">Not yet</span>', ...[1,2,3,4,5].map(w => mine.some(c => c.member_id === p.id && c.week === w) ? '<span class="yes" role="img" aria-label="Contributed">✓</span>' : '<span aria-label="Not recorded">·</span>')]);
-    return card('', `<div class="bar"><div class="step"><button data-step="-1" aria-label="Previous month">‹</button><label>Month<input type="month" id="month" value="${month}"></label><button data-step="1" aria-label="Next month">›</button></div><div class="chips">${chips}</div>${search()}</div><div class="meter light" role="img" aria-label="${n} of ${all.length} contributed"><i style="width:${all.length ? n / all.length * 100 : 0}%"></i></div>` + table(['Name','This month','Week 1','Week 2','Week 3','Week 4','Week 5'], body, 'check'), 'grow');
+    return card('', `<div class="bar"><div class="step"><button data-step="-1" aria-label="Previous month">‹</button><label>Month<input type="month" id="month" value="${month}"></label><button data-step="1" aria-label="Next month">›</button></div><div class="chips">${chips}</div>${search()}</div><div class="meter light" role="img" aria-label="${n} of ${all.length} contributed"><i style="width:${all.length ? n / all.length * 100 : 0}%"></i></div>` + table(['Name','This month','Week 1','Week 2','Week 3','Week 4','Week 5'], body, 'check status'), 'grow');
+  },
+  'My Record'() { // ticks only, never amounts
+    const names = data.members.filter(p => p.active || data.checks.some(c => c.member_id === p.id));
+    const mine = data.checks.filter(c => c.member_id === +person);
+    const first = mine.map(c => c.month).sort()[0];
+    const months = [...new Set(data.checks.map(c => c.month))].filter(m => first && m >= first).sort().reverse();
+    const body = months.map(m => [`<span hidden>${m}</span>${monthName(m)}`, ...[1,2,3,4,5].map(w => mine.some(c => c.month === m && c.week === w) ? '<span class="yes" role="img" aria-label="Contributed">✓</span>' : '<span aria-label="Not recorded">·</span>')]);
+    const select = `<label>Your name<select data-person><option value="">Choose your name</option>${names.map(p => `<option value="${p.id}" ${String(p.id) === person ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`;
+    const empty = `<p class="empty">${person ? 'No contributions recorded yet.' : 'Choose your name to see your weeks.'}</p>`;
+    return card('', `<div class="bar">${select}</div>` + (body.length ? table(['Month','Week 1','Week 2','Week 3','Week 4','Week 5'], body, 'check') : empty), 'grow');
+  },
+  Monthly() {
+    const cents = v => Math.round(v * 100);
+    const months = [...new Set([...data.months.map(m => m.month), ...data.expenses.map(e => e.tx_date.slice(0, 7))])].sort();
+    let balance = cents(data.carry);
+    const body = months.map(m => {
+      const got = cents(total(data.months.filter(x => x.month === m))), spent = cents(total(data.expenses.filter(e => e.tx_date.startsWith(m))));
+      balance += got - spent;
+      return [`<span hidden>${m}</span>${monthName(m)}`, peso(got / 100), peso(spent / 100), peso(balance / 100)];
+    }).reverse();
+    return card('', `<div class="bar"><strong>Carried over ${peso(data.carry)}</strong><strong>Current fund ${peso(balance / 100)}</strong></div>` + table(['Month','Collected','Expenses','Balance'], body, 'money'), 'grow');
   },
   'My Record'() { // ticks only, never amounts
     const names = data.members.filter(p => p.active || data.checks.some(c => c.member_id === p.id));
@@ -185,9 +207,15 @@ function add(kind, x = {}) {
     'Save', v => x.id ? db.from('tx').update(v).eq('id', x.id) : db.from('tx').insert({ ...v, kind }));
   if (kind === 'ipon') { const f = $('#modal form'); f.tx_date.onchange = () => f.week.value = weekOf(f.tx_date.value); }
 }
+function menu(open) { $('aside').classList.toggle('open', open); $('#burger').setAttribute('aria-expanded', open); }
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('aside').classList.contains('open')) { menu(false); $('#burger').focus(); } });
 document.addEventListener('click', async ev => {
+  if (!ev.target.closest('aside')) menu(false);
   const b = ev.target.closest('button'); if (!b) return;
   const d = b.dataset;
+  if (b.id === 'burger') return menu(!$('aside').classList.contains('open'));
+  if (d.tab || b.id === 'auth') menu(false);
+  if (d.tab) scrollTo(0, 0);
   if (d.sort) { const c = +d.sort; sort = sort?.c === c ? { c, d: -sort.d } : { c, d: 1 }; page = 1; render(); }
   if (d.step) { const t = new Date(month + '-15'); t.setMonth(t.getMonth() + +d.step); month = t.toISOString().slice(0, 7); page = 1; render(); }
   if (d.tab) { sort = null; tab = d.tab; page = 1; q = ''; f = blank(); if (tab === 'Distribution') f.month = today().slice(0, 7); render(); }

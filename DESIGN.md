@@ -2,7 +2,7 @@
 **Users:** members (view), admins (record). **Core task:** record a gift in under 30 seconds.
 
 ## Hierarchy
-- Sidebar (top bar below 800px): logo, navigation, sign in
+- Sidebar (sticky top bar with burger menu below 800px; table rows become cards below 600px): logo, navigation, sign in
 - Header: H1, context line, one primary action (admin)
 - Main: Dashboard (4 stats, 2 graphs) or one full-height table card (filters, table, pager)
 - Modal: add, rename, confirm, sign in
