@@ -8,7 +8,13 @@ const monthName = m => new Date(m + '-15').toLocaleDateString('en-PH', { month: 
 const total = a => a.reduce((t, x) => t + Math.round((x.total ?? x.amount) * 100), 0) / 100;
 let filter = 'all', page = 1, q = '', data, admin = false, tx = [], logs = [], tab = 'Dashboard', month = today().slice(0, 7), person = '';
 
-function toast(text) { $('#toast').textContent = text; clearTimeout(toast.t); toast.t = setTimeout(() => $('#toast').textContent = '', 5000); }
+function toast(text) { $('#toast').innerHTML = `<span>${String(text).replace(/</g, '&lt;')}</span><button data-hide aria-label="Close notification">×</button>`; clearTimeout(toast.t); toast.t = setTimeout(() => $('#toast').innerHTML = '', 8000); }
+const blank = () => ({ month: '', week: '', from: '', to: '', status: '' });
+let f = blank();
+const hit = x => (!f.month || x.tx_date.startsWith(f.month)) && (!f.week || x.week === +f.week) && (!f.from || x.tx_date >= f.from) && (!f.to || x.tx_date <= f.to);
+const pick = (key, label, list) => `<label>${label}<select data-f="${key}">${list.map(([v, l]) => `<option value="${v}" ${f[key] === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+const when = () => `<label>Month<input type="month" data-f="month" value="${f.month}"></label>` + pick('week', 'Week', [['', 'All weeks'], ...[1,2,3,4,5].map(w => [w, 'Week ' + w])]);
+const clear = '<button data-clear>Clear filters</button>';
 async function rows(table) { // Supabase caps each request at 1000 rows
   let out = [];
   for (let i = 0; ; i += 1000) {
@@ -34,10 +40,10 @@ async function load() {
 }
 const who = id => data.members.find(m => m.id === id)?.name ?? '';
 const card = (title, html, cls = '') => `<section class="card ${cls}">${title ? `<h2>${title}</h2>` : ''}${html}</section>`;
-function table(head, body, cls = '') {
-  if (!body.length) return `<p class="empty">${q ? 'No names match your search.' : 'Nothing recorded yet.'}</p>`;
+function table(head, body, cls = '', foot = []) {
+  if (!body.length) return `<p class="empty">${q ? 'No names match your search.' : 'Nothing to show. Try clearing the filters.'}</p>`;
   const pages = Math.ceil(body.length / 10); page = Math.min(page, pages);
-  return `<div class="scroll"><table class="${cls}"><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr>${body.slice((page - 1) * 10, page * 10).map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>
+  return `<div class="scroll"><table class="${cls}"><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr>${body.slice((page - 1) * 10, page * 10).map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}${foot.length ? `<tr class="foot">${foot.map(c => `<td>${c}</td>`).join('')}</tr>` : ''}</table></div>
   <div class="pager"><span>${(page - 1) * 10 + 1}–${Math.min(page * 10, body.length)} of ${body.length}</span><button data-page="${page - 1}" ${page === 1 ? 'disabled' : ''}>Previous</button><span>Page ${page} of ${pages}</span><button data-page="${page + 1}" ${page === pages ? 'disabled' : ''}>Next</button></div>`;
 }
 const chart = points => points.length ? `<div class="chart">${points.map(([m, v, label]) => `<div>${label}<i style="height:${v / Math.max(1, ...points.map(p => p[1])) * 80}%"></i>${monthName(m)}</div>`).join('')}</div>` : '<p class="empty">The graph appears after the first gift is recorded.</p>';
@@ -92,17 +98,32 @@ const views = {
     return card('', table(['Date','Item','Paid by','Amount', ...(admin ? ['Receipt','Action'] : [])], list.map(x => [x.tx_date, esc(x.item), x.method, peso(x.amount), ...(admin ? [esc(x.receipt), del(x)] : [])])), 'grow');
   },
   Records() {
-    const list = tx.filter(x => x.kind === 'ipon' && match(who(x.member_id))).sort((a, b) => b.tx_date.localeCompare(a.tx_date) || b.id - a.id);
-    return card('', `<div class="bar">${search()}<strong>Total ${peso(total(list))}</strong></div>` + table(['Date','Name','Week','Paid by','Amount','Action'], list.map(x => [x.tx_date, esc(who(x.member_id)), x.week, x.method, peso(x.amount), del(x)])), 'grow');
+    const list = tx.filter(x => x.kind === 'ipon' && match(who(x.member_id)) && hit(x)).sort((a, b) => b.tx_date.localeCompare(a.tx_date) || b.id - a.id);
+    return card('', `<div class="bar">${search()}${when()}<label>From<input type="date" data-f="from" value="${f.from}"></label><label>To<input type="date" data-f="to" value="${f.to}"></label>${clear}<strong>Total ${peso(total(list))}</strong></div>` + table(['Date','Name','Week','Paid by','Amount','Action'], list.map(x => [x.tx_date, esc(who(x.member_id)), x.week, x.method, peso(x.amount), del(x)])), 'grow');
   },
-  Members: () => card('', `<div class="bar">${search()}</div>` + table(['Name','Status','Actions'], data.members.filter(p => match(p.name)).map(p => [esc(p.name), p.active ? 'Active' : 'Inactive', `<button data-rename="${p.id}">Rename</button> <button data-toggle="${p.id}">${p.active ? 'Deactivate' : 'Activate'}</button>`])), 'grow'),
+  Members() {
+    const timed = f.month || f.week, gave = p => tx.some(x => x.kind === 'ipon' && x.member_id === p.id && hit(x));
+    const list = data.members.filter(p => match(p.name) && (!f.status || (f.status === 'active' ? p.active : f.status === 'inactive' ? !p.active : gave(p) === (f.status === 'yes'))));
+    return card('', `<div class="bar">${search()}${when()}${pick('status', 'Show', [['', 'Everyone'], ['yes', 'Contributed'], ['no', 'Not yet'], ['active', 'Active'], ['inactive', 'Inactive']])}${clear}</div>` + table(['Name','Status', timed ? 'In selected period' : 'Ever contributed','Actions'], list.map(p => [esc(p.name), p.active ? 'Active' : 'Inactive', gave(p) ? '<span class="pill ok">✓ Contributed</span>' : '<span class="pill wait">Not yet</span>', `<button data-rename="${p.id}">Rename</button> <button data-toggle="${p.id}">${p.active ? 'Deactivate' : 'Activate'}</button>`])), 'grow');
+  },
+  Distribution() {
+    const all = tx.filter(x => x.kind === 'ipon'), shown = all.filter(hit), grand = total(all);
+    const share = v => grand ? (v / grand * 100).toFixed(1) + '%' : '0%';
+    const weeks = [1,2,3,4,5].filter(w => !f.week || w === +f.week);
+    const cells = list => [...weeks.map(w => { const v = total(list.filter(x => x.week === w)); return v ? peso(v) : ''; }), peso(total(list))];
+    const body = data.members.filter(p => match(p.name)).map(p => { const mine = all.filter(x => x.member_id === p.id), t = total(mine); return [esc(p.name), ...cells(shown.filter(x => x.member_id === p.id)), peso(t), share(t)]; });
+    const got = total(data.months), spent = total(data.expenses);
+    const summary = [...data.months].sort((a, b) => a.month.localeCompare(b.month)).map(m => [monthName(m.month), m.total]).concat([['Contributed', got], ['Carried over', data.carry], ['Total', got + +data.carry], ['Expenses', spent], ['Current fund', got + +data.carry - spent]]);
+    return card('Individual records', `<div class="bar">${search()}${when()}${clear}</div>` + table(['Name', ...weeks.map(w => 'W' + w), f.month ? monthName(f.month) : 'Selected', 'All time', 'Share'], body, '', q ? [] : ['<b>Total</b>', ...cells(shown), peso(grand), grand ? '100%' : '0%']), 'grow')
+      + card('Collection summary', `<div class="sum">${summary.map(([l, v]) => `<p class="row"><span>${l}</span><b>${peso(v)}</b></p>`).join('')}</div>`);
+  },
   Logs: () => card('', table(['When','Who','What happened','Action'], logs.map(l => [new Date(l.at).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }), esc(l.actor || 'Database'), describe(l), `<button data-dellog="${l.id}">Delete</button>`])), 'grow')
 };
-const info = { Dashboard: 'How the tribe’s fund is doing', Checklist: 'Who joined each week. Amounts stay private.', Expenses: 'Where the fund was used', Records: 'Individual contributions, visible to admins only', Members: 'People in the tribe', Logs: 'The latest 1,000 changes' };
+const info = { Dashboard: 'How the tribe’s fund is doing', Checklist: 'Who joined each week. Amounts stay private.', Expenses: 'Where the fund was used', Records: 'Individual contributions, visible to admins only', Distribution: 'Each member’s giving and share, admins only', Members: 'People in the tribe', Logs: 'The latest 1,000 changes' };
 const cta = { Expenses: ['expense', 'Add expense'], Members: ['member', 'Add member'], Logs: ['logs', 'Delete by date'] };
 function render() {
   if (!data) return;
-  const tabs = ['Dashboard','Checklist','Expenses', ...(admin ? ['Records','Members','Logs'] : [])];
+  const tabs = ['Dashboard','Checklist','Expenses', ...(admin ? ['Records','Distribution','Members','Logs'] : [])];
   if (!tabs.includes(tab)) tab = 'Dashboard';
   $('nav').innerHTML = tabs.map(t => `<button data-tab="${t}" ${t === tab ? 'aria-current="page"' : ''}>${t}</button>`).join('');
   $('#auth').textContent = admin ? 'Sign out' : 'Admin sign in';
@@ -116,7 +137,7 @@ function render() {
 const field = (label, html) => `<label>${label}${html}</label>`;
 function modal(title, fields, action, onSubmit) {
   const d = $('#modal');
-  d.innerHTML = `<form><h2 id="mt">${title}</h2>${fields}<p class="err" role="alert"></p><button class="primary">${action}</button><button type="button" data-close>Cancel</button></form>`;
+  d.innerHTML = `<form><button type="button" class="x" data-close aria-label="Close">×</button><h2 id="mt">${title}</h2>${fields}<p class="err" role="alert"></p><button class="primary">${action}</button><button type="button" data-close>Cancel</button></form>`;
   d.querySelector('form').onsubmit = async ev => {
     ev.preventDefault();
     const b = ev.target.querySelector('.primary'); b.disabled = true; b.classList.add('busy'); b.setAttribute('aria-busy', 'true');
@@ -143,7 +164,9 @@ function add(kind, x = {}) {
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('button'); if (!b) return;
   const d = b.dataset;
-  if (d.tab) { tab = d.tab; page = 1; q = ''; render(); }
+  if (d.tab) { tab = d.tab; page = 1; q = ''; f = blank(); if (tab === 'Distribution') f.month = today().slice(0, 7); render(); }
+  if (d.hide !== undefined) $('#toast').innerHTML = '';
+  if (d.clear !== undefined) { f = blank(); q = ''; page = 1; render(); }
   if (d.page) { page = +d.page; render(); }
   if (d.add) add(d.add);
   if (d.edit) { const x = tx.find(t => t.id === +d.edit); add(x.kind, x); }
@@ -162,7 +185,8 @@ document.addEventListener('click', async ev => {
   }
 });
 document.addEventListener('change', ev => {
-  const { id, value } = ev.target;
+  const { id, value, dataset } = ev.target;
+  if (dataset.f) { f[dataset.f] = value; page = 1; render(); }
   if (id === 'month' && value) { month = value; page = 1; render(); }
   if (id === 'q') { q = value; page = 1; render(); }
 });
