@@ -119,10 +119,10 @@ function modal(title, fields, action, onSubmit) {
   d.innerHTML = `<form><h2 id="mt">${title}</h2>${fields}<p class="err" role="alert"></p><button class="primary">${action}</button><button type="button" data-close>Cancel</button></form>`;
   d.querySelector('form').onsubmit = async ev => {
     ev.preventDefault();
-    const b = ev.target.querySelector('.primary'); b.disabled = true;
+    const b = ev.target.querySelector('.primary'); b.disabled = true; b.classList.add('busy'); b.setAttribute('aria-busy', 'true');
     const { error } = await onSubmit(Object.fromEntries(new FormData(ev.target)));
-    if (error) { b.disabled = false; d.querySelector('.err').textContent = `That didn’t work: ${error.message}. Check the details and try again.`; return; }
-    d.close(); await load(); if (title !== 'Admin sign in') toast('Changes saved');
+    if (error) { b.disabled = false; b.classList.remove('busy'); b.removeAttribute('aria-busy'); d.querySelector('.err').textContent = `That didn’t work: ${error.message}. Check the details and try again.`; return; }
+    await load(); d.close(); if (title !== 'Admin sign in') toast('Changes saved');
   };
   d.showModal();
 }
@@ -151,13 +151,13 @@ document.addEventListener('click', async ev => {
   if (d.filter) { filter = d.filter; page = 1; render(); }
   if (d.dellog) modal('Delete this log?', '<p>Deleted logs can’t be recovered.</p>', 'Delete log', () => db.from('logs').delete().eq('id', d.dellog));
   if (d.carry !== undefined) { const c = tx.find(t => t.kind === 'carryover'); modal('Carried-over amount', field('Amount (₱)', `<input name="amount" type="number" min="0.01" step="0.01" value="${c?.amount ?? ''}" required>`), 'Save', v => c ? db.from('tx').update(v).eq('id', c.id) : db.from('tx').insert({ ...v, kind: 'carryover', method: 'Unspecified', tx_date: today() })); }
-  if (d.retry !== undefined) load();
+  if (d.retry !== undefined) { b.disabled = true; b.classList.add('busy'); load(); }
   if (d.close !== undefined) $('#modal').close();
   if (d.del) modal('Delete this record?', '<p>This can’t be undone. The deletion is logged.</p>', 'Delete record', () => db.from('tx').delete().eq('id', d.del));
   if (d.rename) modal('Rename member', field('Full name', `<input name="name" value="${esc(who(+d.rename))}" required>`), 'Save name', v => db.from('members').update({ name: v.name.trim() }).eq('id', d.rename));
   if (d.toggle) { const m = data.members.find(m => m.id === +d.toggle); modal(`${m.active ? 'Deactivate' : 'Activate'} ${esc(m.name)}?`, '<p>Past records are kept.</p>', 'Confirm', () => db.from('members').update({ active: !m.active }).eq('id', m.id)); }
   if (b.id === 'auth') {
-    if (admin) { await db.auth.signOut(); load(); }
+    if (admin) { b.classList.add('busy'); await db.auth.signOut(); await load(); b.classList.remove('busy'); }
     else modal('Admin sign in', field('Email', '<input name="email" type="email" required>') + field('Password', '<input name="password" type="password" required>'), 'Sign in', v => db.auth.signInWithPassword(v));
   }
 });
